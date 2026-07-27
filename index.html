@@ -1,0 +1,1579 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PhysX Lab: 역학적 에너지 보존 & 공기저항 시뮬레이터</title>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&family=Noto+Serif+KR:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-main: #0f172a;
+      --bg-card: #1e293b;
+      --bg-input: #334155;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --primary: #3b82f6;      /* Ep: Blue */
+      --secondary: #ef4444;    /* Ek: Red */
+      --accent: #22c55e;       /* E_total: Green */
+      --loss: #64748b;         /* E_loss: Slate/Grey */
+      --border: #475569;
+      --glow-blue: rgba(59, 130, 246, 0.3);
+      --glow-red: rgba(239, 68, 68, 0.3);
+      --glow-green: rgba(34, 197, 94, 0.3);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg-main);
+      color: var(--text-main);
+      font-family: 'Inter', sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+    }
+
+    /* Header Styling */
+    header {
+      background-color: rgba(30, 41, 59, 0.8);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 1rem 2rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      position: sticky;
+      top: 0;
+      z-index: 50;
+    }
+
+    .logo-container {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .logo-icon {
+      width: 2.25rem;
+      height: 2.25rem;
+      background: linear-gradient(135deg, var(--primary), var(--accent));
+      border-radius: 0.5rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 0 15px rgba(59, 130, 246, 0.5);
+    }
+
+    .logo-icon svg {
+      width: 1.25rem;
+      height: 1.25rem;
+      fill: #fff;
+    }
+
+    .logo-text h1 {
+      font-size: 1.25rem;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      background: linear-gradient(to right, #f8fafc, #cbd5e1);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .logo-text p {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+    }
+
+    .header-badge {
+      background-color: rgba(59, 130, 246, 0.15);
+      border: 1px solid rgba(59, 130, 246, 0.3);
+      color: #60a5fa;
+      padding: 0.25rem 0.75rem;
+      border-radius: 9999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+
+    /* Main Content Container */
+    main {
+      flex: 1;
+      padding: 1.5rem;
+      max-width: 1600px;
+      margin: 0 auto;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+
+    /* Dashboard Grid */
+    .dashboard {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 1rem;
+    }
+
+    .metric-card {
+      background-color: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 0.75rem;
+      padding: 1rem;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      overflow: hidden;
+      transition: all 0.3s ease;
+    }
+
+    .metric-card::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 4px;
+      height: 100%;
+    }
+
+    .card-ep::before { background-color: var(--primary); }
+    .card-ek::before { background-color: var(--secondary); }
+    .card-eloss::before { background-color: var(--loss); }
+    .card-etotal::before { background-color: var(--accent); }
+
+    .metric-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: var(--text-muted);
+      font-size: 0.8rem;
+      font-weight: 600;
+      margin-bottom: 0.5rem;
+    }
+
+    .metric-formula {
+      font-family: 'Noto Serif KR', serif;
+      font-style: italic;
+      font-size: 0.85rem;
+      color: var(--text-muted);
+    }
+
+    .metric-value {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 1.75rem;
+      font-weight: 700;
+      margin: 0.25rem 0;
+    }
+
+    .metric-unit {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      margin-left: 0.25rem;
+    }
+
+    /* Energy Progress Bar */
+    .energy-gauge-container {
+      background-color: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 0.75rem;
+      padding: 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    .gauge-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .gauge-bar-outer {
+      background-color: rgba(51, 65, 85, 0.5);
+      height: 1.5rem;
+      border-radius: 9999px;
+      overflow: hidden;
+      display: flex;
+      border: 1px solid var(--border);
+    }
+
+    .gauge-segment {
+      height: 100%;
+      transition: width 0.1s ease;
+      position: relative;
+    }
+
+    .gauge-ep { background-color: var(--primary); box-shadow: inset 0 0 10px rgba(59, 130, 246, 0.5); }
+    .gauge-ek { background-color: var(--secondary); box-shadow: inset 0 0 10px rgba(239, 68, 68, 0.5); }
+    .gauge-eloss { background-color: var(--loss); box-shadow: inset 0 0 10px rgba(100, 116, 139, 0.5); }
+
+    /* Visualizer Section */
+    .visualizer-section {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.5rem;
+    }
+
+    @media (max-width: 1024px) {
+      .visualizer-section {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .visualizer-card {
+      background-color: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 1rem;
+      padding: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);
+    }
+
+    .visualizer-title-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid rgba(71, 85, 105, 0.5);
+      padding-bottom: 0.75rem;
+    }
+
+    .visualizer-title {
+      font-size: 1rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .canvas-container {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background-color: rgba(15, 23, 42, 0.6);
+      border-radius: 0.75rem;
+      overflow: hidden;
+      border: 1px solid rgba(71, 85, 105, 0.5);
+    }
+
+    canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* Vector Switcher Box */
+    .vector-toggles {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .toggle-btn {
+      background-color: var(--bg-input);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      padding: 0.35rem 0.75rem;
+      border-radius: 0.5rem;
+      font-size: 0.75rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 0.25rem;
+      transition: all 0.2s ease;
+    }
+
+    .toggle-btn.active {
+      color: #fff;
+      background-color: var(--primary);
+      border-color: #60a5fa;
+      box-shadow: 0 0 10px rgba(59, 130, 246, 0.4);
+    }
+
+    /* Controls Panel */
+    .control-panel {
+      background-color: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 1rem;
+      padding: 1.5rem;
+      display: grid;
+      grid-template-columns: 1.5fr 1fr;
+      gap: 2rem;
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);
+    }
+
+    @media (max-width: 900px) {
+      .control-panel {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .parameters-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.25rem;
+    }
+
+    @media (max-width: 600px) {
+      .parameters-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .parameter-item {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    .parameter-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .parameter-value-bubble {
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--text-main);
+      background-color: var(--bg-main);
+      padding: 0.15rem 0.5rem;
+      border-radius: 0.25rem;
+      border: 1px solid var(--border);
+      font-size: 0.8rem;
+    }
+
+    .slider-container {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .slider {
+      flex: 1;
+      -webkit-appearance: none;
+      appearance: none;
+      height: 6px;
+      border-radius: 9999px;
+      background: var(--bg-input);
+      outline: none;
+      cursor: pointer;
+      transition: background 0.25s;
+    }
+
+    .slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--primary);
+      border: 2px solid var(--text-main);
+      box-shadow: 0 0 8px rgba(59, 130, 246, 0.6);
+      cursor: pointer;
+      transition: transform 0.1s;
+    }
+
+    .slider::-webkit-slider-thumb:hover {
+      transform: scale(1.2);
+    }
+
+    .preset-buttons {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 0.5rem;
+    }
+
+    .preset-btn {
+      background-color: var(--bg-input);
+      border: 1px solid var(--border);
+      color: var(--text-main);
+      padding: 0.5rem 0.25rem;
+      border-radius: 0.5rem;
+      font-size: 0.75rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      text-align: center;
+    }
+
+    .preset-btn.active {
+      background-color: var(--primary);
+      border-color: #60a5fa;
+      box-shadow: 0 0 8px var(--glow-blue);
+    }
+
+    /* Actions Panel */
+    .actions-panel {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .button-group {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.75rem;
+    }
+
+    .btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      padding: 0.75rem 1rem;
+      border-radius: 0.75rem;
+      font-weight: 700;
+      font-size: 0.9rem;
+      cursor: pointer;
+      transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+      border: none;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--primary), #2563eb);
+      color: #fff;
+      box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
+    }
+
+    .btn-primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 16px rgba(59, 130, 246, 0.4);
+    }
+
+    .btn-secondary {
+      background-color: var(--bg-input);
+      border: 1px solid var(--border);
+      color: var(--text-main);
+    }
+
+    .btn-secondary:hover {
+      background-color: #475569;
+      transform: translateY(-2px);
+    }
+
+    .track-selector {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    .track-selector-title {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .track-options {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0.5rem;
+    }
+
+    .track-opt {
+      background-color: var(--bg-input);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      padding: 0.6rem 0.5rem;
+      border-radius: 0.5rem;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: center;
+      transition: all 0.2s;
+    }
+
+    .track-opt.active {
+      background-color: #0f172a;
+      border-color: var(--accent);
+      color: var(--accent);
+      box-shadow: 0 0 8px var(--glow-green);
+    }
+
+    /* Captured Data Table Section */
+    .data-table-card {
+      background-color: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 1rem;
+      padding: 1.5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);
+    }
+
+    .table-container {
+      overflow-x: auto;
+      max-height: 250px;
+      border-radius: 0.5rem;
+      border: 1px solid var(--border);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.8rem;
+    }
+
+    th {
+      background-color: var(--bg-main);
+      color: var(--text-muted);
+      font-weight: 600;
+      padding: 0.75rem 1rem;
+      border-bottom: 2px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+
+    td {
+      padding: 0.6rem 1rem;
+      border-bottom: 1px solid rgba(71, 85, 105, 0.5);
+      background-color: rgba(30, 41, 59, 0.3);
+    }
+
+    tr:hover td {
+      background-color: rgba(71, 85, 105, 0.2);
+    }
+
+    /* Custom graph elements */
+    .graph-legends {
+      display: flex;
+      gap: 1rem;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+
+    .legend-color {
+      width: 0.75rem;
+      height: 0.75rem;
+      border-radius: 50%;
+    }
+
+    .chart-x-toggle {
+      display: flex;
+      background-color: var(--bg-input);
+      border-radius: 0.5rem;
+      padding: 0.15rem;
+      border: 1px solid var(--border);
+    }
+
+    .x-toggle-btn {
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      font-size: 0.7rem;
+      font-weight: 700;
+      padding: 0.25rem 0.5rem;
+      border-radius: 0.35rem;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .x-toggle-btn.active {
+      background-color: var(--bg-main);
+      color: var(--text-main);
+    }
+
+    /* Icon Styling */
+    .icon {
+      width: 1rem;
+      height: 1rem;
+      fill: currentColor;
+    }
+
+    footer {
+      text-align: center;
+      padding: 1.5rem;
+      color: var(--text-muted);
+      font-size: 0.75rem;
+      border-top: 1px solid var(--border);
+      background-color: rgba(30, 41, 59, 0.4);
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="logo-container">
+      <div class="logo-icon">
+        <svg viewBox="0 0 24 24">
+          <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/>
+        </svg>
+      </div>
+      <div class="logo-text">
+        <h1>PhysX Lab</h1>
+        <p>역학적 에너지 보존 & 공기저항 시뮬레이터</p>
+      </div>
+    </div>
+    <div class="header-badge">통합과학 & 물리학 실험실</div>
+  </header>
+
+  <main>
+    <!-- Dashboard Section -->
+    <div class="dashboard">
+      <div class="metric-card card-ep">
+        <div class="metric-header">
+          <span>위치 에너지</span>
+          <span class="metric-formula">Eₚ = mgh</span>
+        </div>
+        <div class="metric-value" id="val-ep">0.00<span class="metric-unit">J</span></div>
+      </div>
+      <div class="metric-card card-ek">
+        <div class="metric-header">
+          <span>운동 에너지</span>
+          <span class="metric-formula">Eₖ = ½mv²</span>
+        </div>
+        <div class="metric-value" id="val-ek">0.00<span class="metric-unit">J</span></div>
+      </div>
+      <div class="metric-card card-eloss">
+        <div class="metric-header">
+          <span>공기저항 손실 에너지</span>
+          <span class="metric-formula">E_loss = ∫F_drag · ds</span>
+        </div>
+        <div class="metric-value" id="val-eloss">0.00<span class="metric-unit">J</span></div>
+      </div>
+      <div class="metric-card card-etotal">
+        <div class="metric-header">
+          <span>총 역학적 에너지 (계)</span>
+          <span class="metric-formula">E_mech = Eₚ + Eₖ</span>
+        </div>
+        <div class="metric-value" id="val-etotal">0.00<span class="metric-unit">J</span></div>
+      </div>
+    </div>
+
+    <!-- Energy Ratio Progress Bar -->
+    <div class="energy-gauge-container">
+      <div class="gauge-label">
+        <span>에너지 분포 비율 (%)</span>
+        <span>위치(파랑) / 운동(빨강) / 손실(회색)</span>
+      </div>
+      <div class="gauge-bar-outer">
+        <div class="gauge-segment gauge-ep" id="gauge-ep" style="width: 50%;"></div>
+        <div class="gauge-segment gauge-ek" id="gauge-ek" style="width: 50%;"></div>
+        <div class="gauge-segment gauge-eloss" id="gauge-eloss" style="width: 0%;"></div>
+      </div>
+    </div>
+
+    <!-- Main Visualizers Grid -->
+    <div class="visualizer-section">
+      <!-- Track simulation card -->
+      <div class="visualizer-card">
+        <div class="visualizer-title-bar">
+          <div class="visualizer-title">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>
+            롤러코스터 실험실
+          </div>
+          <div class="vector-toggles">
+            <button class="toggle-btn active" id="toggle-vg">
+              <span style="color:#3b82f6">●</span> 중력(mg)
+            </button>
+            <button class="toggle-btn active" id="toggle-va">
+              <span style="color:#ef4444">●</span> 가속도(a)
+            </button>
+            <button class="toggle-btn active" id="toggle-vd">
+              <span style="color:#94a3b8">●</span> 저항력(F_d)
+            </button>
+          </div>
+        </div>
+        <div class="canvas-container">
+          <canvas id="sim-canvas"></canvas>
+        </div>
+      </div>
+
+      <!-- Live energy charts card -->
+      <div class="visualizer-card">
+        <div class="visualizer-title-bar">
+          <div class="visualizer-title">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M16 6l2.29 2.29-4.88 4.88-4-4L2 16.59 3.41 18l6-6 4 4 6.3-6.29L22 12V6z"/></svg>
+            실시간 에너지 분석기
+          </div>
+          <div class="graph-legends">
+            <div class="legend-item"><div class="legend-color" style="background-color: var(--primary)"></div>Ep</div>
+            <div class="legend-item"><div class="legend-color" style="background-color: var(--secondary)"></div>Ek</div>
+            <div class="legend-item"><div class="legend-color" style="background-color: var(--accent)"></div>E mech</div>
+            <div class="legend-item"><div class="legend-color" style="background-color: var(--loss)"></div>E loss</div>
+          </div>
+          <div class="chart-x-toggle">
+            <button class="x-toggle-btn active" id="x-toggle-t">시간(t)</button>
+            <button class="x-toggle-btn" id="x-toggle-x">위치(x)</button>
+          </div>
+        </div>
+        <div class="canvas-container">
+          <canvas id="graph-canvas"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- Parameter and Action Control Panel -->
+    <div class="control-panel">
+      <!-- Left side: Parameters -->
+      <div class="parameters-grid">
+        <div class="parameter-item">
+          <div class="parameter-header">
+            <span>중력 가속도 (g)</span>
+            <span class="parameter-value-bubble" id="val-g-bubble">9.80 m/s²</span>
+          </div>
+          <div class="preset-buttons">
+            <button class="preset-btn active" data-g="9.8">지구</button>
+            <button class="preset-btn" data-g="1.63">달</button>
+            <button class="preset-btn" data-g="24.79">목성</button>
+            <button class="preset-btn" data-g="custom">사용자</button>
+          </div>
+          <div class="slider-container" style="display: none;" id="custom-g-container">
+            <input type="range" class="slider" id="slider-g" min="0" max="30" step="0.1" value="9.8">
+          </div>
+        </div>
+
+        <div class="parameter-item">
+          <div class="parameter-header">
+            <span>출발 높이 (h₀)</span>
+            <span class="parameter-value-bubble" id="val-h0-bubble">10.00 m</span>
+          </div>
+          <div class="slider-container">
+            <input type="range" class="slider" id="slider-h0" min="1.0" max="15.0" step="0.1" value="10.0">
+          </div>
+        </div>
+
+        <div class="parameter-item">
+          <div class="parameter-header">
+            <span>질량 (m)</span>
+            <span class="parameter-value-bubble" id="val-m-bubble">10.00 kg</span>
+          </div>
+          <div class="slider-container">
+            <input type="range" class="slider" id="slider-m" min="1.0" max="100.0" step="0.5" value="10.0">
+          </div>
+        </div>
+
+        <div class="parameter-item">
+          <div class="parameter-header">
+            <span>공기 저항 계수 (b)</span>
+            <span class="parameter-value-bubble" id="val-b-bubble">0.00</span>
+          </div>
+          <div class="slider-container">
+            <input type="range" class="slider" id="slider-b" min="0.00" max="0.50" step="0.01" value="0.00">
+          </div>
+        </div>
+      </div>
+
+      <!-- Right side: Actions -->
+      <div class="actions-panel">
+        <div class="track-selector">
+          <span class="track-selector-title">실험 트랙 선택</span>
+          <div class="track-options">
+            <button class="track-opt active" data-track="default">기본 곡선</button>
+            <button class="track-opt" data-track="loop">루프 트랙</button>
+            <button class="track-opt" data-track="u-shape">U자 계곡</button>
+          </div>
+        </div>
+
+        <div class="button-group">
+          <button class="btn btn-primary" id="btn-play-pause">
+            <svg class="icon" viewBox="0 0 24 24" id="play-pause-icon"><path d="M8 5v14l11-7z"/></svg>
+            <span id="play-pause-text">시작</span>
+          </button>
+          <button class="btn btn-secondary" id="btn-reset">
+            <svg class="icon" viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>
+            초기화
+          </button>
+        </div>
+
+        <button class="btn btn-secondary" id="btn-capture" style="width: 100%;">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2h14v2H5v-2z"/></svg>
+          실시간 데이터 1초 단위 캡처
+        </button>
+      </div>
+    </div>
+
+    <!-- Data Captured Table -->
+    <div class="data-table-card">
+      <div class="visualizer-title-bar">
+        <div class="visualizer-title">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-2 10H7v-2h10v2zm0-4H7V7h10v2zm0 8H7v-2h10v2z"/></svg>
+          측정 데이터 기록실
+        </div>
+        <button class="toggle-btn" id="btn-clear-table">기록 삭제</button>
+      </div>
+      <div class="table-container">
+        <table id="data-table">
+          <thead>
+            <tr>
+              <th>번호</th>
+              <th>시간 t (s)</th>
+              <th>위치 x (m)</th>
+              <th>높이 h (m)</th>
+              <th>속도 v (m/s)</th>
+              <th>위치 Ep (J)</th>
+              <th>운동 Ek (J)</th>
+              <th>손실 Eloss (J)</th>
+              <th>역학적 E (J)</th>
+            </tr>
+          </thead>
+          <tbody id="data-table-body">
+            <!-- Dynamically populated -->
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    &copy; 2026 PhysX Lab. 교육용 물리학 가상 실험 시뮬레이터.
+  </footer>
+
+  <script>
+    // --- Physics Parameter State ---
+    let g = 9.8;
+    let h0 = 10.0;
+    let mass = 10.0;
+    let b_drag = 0.00;
+    let currentTrackType = 'default'; // 'default', 'loop', 'u-shape'
+
+    // Simulation State
+    let isRunning = false;
+    let trackLength = 0;
+    let trackPoints = []; // Analytical points of high resolution
+    let cartS = 0;       // Path position parameter (meters)
+    let cartV = 0;       // Velocity along path (m/s)
+    let initialEnergy = 0;
+    let energyLoss = 0;
+    let simTime = 0;
+
+    // Vector Displays
+    let showVg = true;
+    let showVa = true;
+    let showVd = true;
+
+    // Graph Display Config
+    let graphXAxis = 't'; // 't' or 'x'
+    let graphData = [];   // Array of { t, x, y, ep, ek, etotal, eloss }
+    let lastCaptureTime = -1;
+
+    // Canvas References
+    const simCanvas = document.getElementById('sim-canvas');
+    const simCtx = simCanvas.getContext('2d');
+    const graphCanvas = document.getElementById('graph-canvas');
+    const graphCtx = graphCanvas.getContext('2d');
+
+    // UI elements update links
+    const valEp = document.getElementById('val-ep');
+    const valEk = document.getElementById('val-ek');
+    const valEloss = document.getElementById('val-eloss');
+    const valEtotal = document.getElementById('val-etotal');
+    const gaugeEp = document.getElementById('gauge-ep');
+    const gaugeEk = document.getElementById('gauge-ek');
+    const gaugeEloss = document.getElementById('gauge-eloss');
+
+    // Setup Resizing support
+    function resizeCanvases() {
+      const containerSim = simCanvas.parentElement;
+      simCanvas.width = containerSim.clientWidth * window.devicePixelRatio;
+      simCanvas.height = containerSim.clientHeight * window.devicePixelRatio;
+      simCtx.scale(window.devicePixelRatio, window.devicePixelRatio);
+
+      const containerGraph = graphCanvas.parentElement;
+      graphCanvas.width = containerGraph.clientWidth * window.devicePixelRatio;
+      graphCanvas.height = containerGraph.clientHeight * window.devicePixelRatio;
+      graphCtx.scale(window.devicePixelRatio, window.devicePixelRatio);
+    }
+    window.addEventListener('resize', resizeCanvases);
+
+    // --- TRACK MATHEMATICS ---
+    const physWidth = 20.0;
+    const physHeight = 15.0;
+
+    // Convert physics (x, y) to Canvas pixel (px, py)
+    function toCanvasCoords(x, y, width, height) {
+      const px = (x / physWidth) * width;
+      const py = height - (y / physHeight) * height;
+      return { x: px, y: py };
+    }
+
+    // Build the track geometry points
+    function generateTrack() {
+      trackPoints = [];
+      const steps = 1000;
+      let rawPoints = [];
+
+      if (currentTrackType === 'default') {
+        for (let i = 0; i <= steps; i++) {
+          const u = i / steps;
+          const x = u * physWidth;
+          
+          let y = 0;
+          if (x < 8) {
+            const t = x / 8;
+            y = h0 * (2 * t * t * t - 3 * t * t + 1) + (0.1 * h0) * (-2 * t * t * t + 3 * t * t);
+          } else if (x < 14) {
+            const t = (x - 8) / 6;
+            y = (0.1 * h0) * (2 * t * t * t - 3 * t * t + 1) + (0.45 * h0) * (-2 * t * t * t + 3 * t * t);
+          } else {
+            const t = (x - 14) / 6;
+            y = (0.45 * h0) * (2 * t * t * t - 3 * t * t + 1) + (0.05 * h0) * (-2 * t * t * t + 3 * t * t);
+          }
+          rawPoints.push({ x, y });
+        }
+      } else if (currentTrackType === 'loop') {
+        const loopR = 2.8;
+        const loopCx = 10.0;
+        const loopCy = loopR + 0.8;
+
+        for (let i = 0; i <= steps; i++) {
+          const u = i / steps;
+          let x, y;
+
+          if (u < 0.35) {
+            const t = u / 0.35;
+            x = t * (loopCx - loopR);
+            y = h0 * (1 - t) + 0.8 * t;
+          } else if (u > 0.65) {
+            const t = (u - 0.65) / 0.35;
+            x = (loopCx + loopR) + t * (physWidth - (loopCx + loopR));
+            y = 0.8 * (1 - t) + 0.4 * t;
+          } else {
+            const t = (u - 0.35) / 0.30;
+            const theta = -Math.PI / 2 + t * Math.PI * 2;
+            x = loopCx + loopR * Math.cos(theta);
+            y = loopCy + loopR * Math.sin(theta);
+          }
+          rawPoints.push({ x, y });
+        }
+      } else if (currentTrackType === 'u-shape') {
+        for (let i = 0; i <= steps; i++) {
+          const u = i / steps;
+          const x = 2.0 + u * 16.0;
+          const scale = (h0 - 0.8) / 64.0; 
+          const y = scale * Math.pow(x - 10.0, 2) + 0.8;
+          rawPoints.push({ x, y });
+        }
+      }
+
+      // Convert points to arc-length parameterization
+      let currentLength = 0;
+      
+      const firstDx = rawPoints[1].x - rawPoints[0].x;
+      const firstDy = rawPoints[1].y - rawPoints[0].y;
+      const firstDs = Math.sqrt(firstDx * firstDx + firstDy * firstDy) || 0.001;
+
+      trackPoints.push({
+        s: 0,
+        x: rawPoints[0].x,
+        y: rawPoints[0].y,
+        dx: firstDx,
+        dy: firstDy,
+        tx: firstDx / firstDs,
+        ty: firstDy / firstDs
+      });
+
+      for (let i = 1; i < rawPoints.length; i++) {
+        const p1 = rawPoints[i - 1];
+        const p2 = rawPoints[i];
+        const dx = p2.x - p1.x;
+        const dy = p2.y - p1.y;
+        const ds = Math.sqrt(dx * dx + dy * dy) || 0.001;
+        currentLength += ds;
+
+        const tx = dx / ds;
+        const ty = dy / ds;
+
+        trackPoints.push({
+          s: currentLength,
+          x: p2.x,
+          y: p2.y,
+          dx: dx,
+          dy: dy,
+          tx: tx,
+          ty: ty
+        });
+      }
+      trackLength = currentLength;
+    }
+
+    // Get interpolated values at distance s along the track
+    function getTrackAt(s) {
+      if (s <= 0) return trackPoints[0];
+      if (s >= trackLength) return trackPoints[trackPoints.length - 1];
+
+      let low = 0;
+      let high = trackPoints.length - 1;
+      while (low <= high) {
+        const mid = Math.floor((low + high) / 2);
+        if (trackPoints[mid].s < s) {
+          low = mid + 1;
+        } else {
+          high = mid - 1;
+        }
+      }
+
+      const idx = Math.max(1, low);
+      const p1 = trackPoints[idx - 1];
+      const p2 = trackPoints[idx];
+      const denom = (p2.s - p1.s) || 0.001;
+      const t = (s - p1.s) / denom;
+
+      return {
+        s: s,
+        x: p1.x + t * (p2.x - p1.x),
+        y: p1.y + t * (p2.y - p1.y),
+        tx: p1.tx + t * (p2.tx - p1.tx),
+        ty: p1.ty + t * (p2.ty - p1.ty)
+      };
+    }
+
+    // --- PHYSICS INTEGRATION LOOP (Euler + Strict Conservation Correction) ---
+    const dt = 1 / 120;
+
+    function updatePhysics() {
+      const subSteps = 4;
+      const subDt = dt / subSteps;
+
+      for (let step = 0; step < subSteps; step++) {
+        const currentPt = getTrackAt(cartS);
+
+        // Standard equations of motion
+        const a_grav = -g * currentPt.ty;
+        const a_drag = -(b_drag * cartV) / mass;
+        const a_total = a_grav + a_drag;
+
+        let nextV = cartV + a_total * subDt;
+        let nextS = cartS + nextV * subDt;
+
+        // Boundaries checks
+        if (nextS < 0) {
+          nextS = -nextS;
+          nextV = -nextV;
+        } else if (nextS > trackLength) {
+          nextS = 2 * trackLength - nextS;
+          nextV = -nextV;
+        }
+
+        // Cumulative work done by non-conservative drag force
+        const dW_drag = b_drag * cartV * cartV * subDt;
+        energyLoss += dW_drag;
+
+        // Get energy components at new position
+        const nextPt = getTrackAt(nextS);
+        const Ep = mass * g * nextPt.y;
+
+        // Strict physical correction: E_total = E_init - E_loss (b=0 -> E_total = E_init)
+        const E_total = initialEnergy - energyLoss;
+        const targetEk = E_total - Ep;
+
+        if (targetEk >= 0) {
+          // Magnitudes directly computed from strict conservation equations
+          const sign = nextV >= 0 ? 1 : -1;
+          cartV = sign * Math.sqrt((2 * targetEk) / mass);
+          cartS = nextS;
+        } else {
+          // If the cart doesn't have enough kinetic energy to pass this point, reflect it
+          nextV = -nextV;
+          cartV = nextV * 0.1; 
+          if (Math.abs(cartV) < 0.02) cartV = 0;
+          cartS = cartS + cartV * subDt;
+        }
+      }
+
+      simTime += dt;
+    }
+
+    // --- RENDER VISUALIZATIONS ---
+    function drawSimulation() {
+      const width = simCanvas.width / window.devicePixelRatio;
+      const height = simCanvas.height / window.devicePixelRatio;
+
+      simCtx.clearRect(0, 0, width, height);
+
+      // Grid
+      simCtx.strokeStyle = 'rgba(71, 85, 105, 0.15)';
+      simCtx.lineWidth = 1;
+      for (let x = 0; x <= physWidth; x += 2) {
+        const pt1 = toCanvasCoords(x, 0, width, height);
+        const pt2 = toCanvasCoords(x, physHeight, width, height);
+        simCtx.beginPath();
+        simCtx.moveTo(pt1.x, pt1.y);
+        simCtx.lineTo(pt2.x, pt2.y);
+        simCtx.stroke();
+
+        simCtx.fillStyle = 'var(--text-muted)';
+        simCtx.font = '9px monospace';
+        simCtx.fillText(x + 'm', pt1.x + 3, pt1.y - 4);
+      }
+      for (let y = 0; y <= physHeight; y += 2) {
+        const pt1 = toCanvasCoords(0, y, width, height);
+        const pt2 = toCanvasCoords(physWidth, y, width, height);
+        simCtx.beginPath();
+        simCtx.moveTo(pt1.x, pt1.y);
+        simCtx.lineTo(pt2.x, pt2.y);
+        simCtx.stroke();
+
+        simCtx.fillStyle = 'var(--text-muted)';
+        simCtx.font = '9px monospace';
+        simCtx.fillText(y + 'm', pt1.x + 4, pt1.y - 3);
+      }
+
+      // Track line
+      simCtx.strokeStyle = '#475569';
+      simCtx.lineWidth = 6;
+      simCtx.lineCap = 'round';
+      simCtx.lineJoin = 'round';
+      simCtx.beginPath();
+      const startPt = toCanvasCoords(trackPoints[0].x, trackPoints[0].y, width, height);
+      simCtx.moveTo(startPt.x, startPt.y);
+      for (let i = 1; i < trackPoints.length; i++) {
+        const pt = toCanvasCoords(trackPoints[i].x, trackPoints[i].y, width, height);
+        simCtx.lineTo(pt.x, pt.y);
+      }
+      simCtx.stroke();
+
+      simCtx.strokeStyle = '#94a3b8';
+      simCtx.lineWidth = 2;
+      simCtx.beginPath();
+      simCtx.moveTo(startPt.x, startPt.y);
+      for (let i = 1; i < trackPoints.length; i++) {
+        const pt = toCanvasCoords(trackPoints[i].x, trackPoints[i].y, width, height);
+        simCtx.lineTo(pt.x, pt.y);
+      }
+      simCtx.stroke();
+
+      // Cart
+      const cartPt = getTrackAt(cartS);
+      const canvasCartPt = toCanvasCoords(cartPt.x, cartPt.y, width, height);
+      const angle = Math.atan2(-cartPt.ty, cartPt.tx);
+
+      simCtx.save();
+      simCtx.translate(canvasCartPt.x, canvasCartPt.y);
+      simCtx.rotate(angle);
+
+      // Wheels
+      simCtx.fillStyle = '#0f172a';
+      simCtx.strokeStyle = '#64748b';
+      simCtx.lineWidth = 1.5;
+      simCtx.beginPath();
+      simCtx.arc(-8, 5, 4, 0, Math.PI * 2);
+      simCtx.arc(8, 5, 4, 0, Math.PI * 2);
+      simCtx.fill();
+      simCtx.stroke();
+
+      // Body
+      simCtx.fillStyle = 'var(--secondary)';
+      simCtx.strokeStyle = '#fca5a5';
+      simCtx.lineWidth = 2;
+      simCtx.beginPath();
+      simCtx.roundRect(-14, -6, 28, 10, 3);
+      simCtx.fill();
+      simCtx.stroke();
+
+      simCtx.restore();
+
+      // Force Vectors
+      const vectorScale = 0.15;
+      const basePx = canvasCartPt.x;
+      const basePy = canvasCartPt.y;
+
+      if (showVg) {
+        const arrowLength = mass * g * vectorScale;
+        drawArrow(basePx, basePy, basePx, basePy + arrowLength, '#3b82f6', 'mg');
+      }
+
+      if (showVa) {
+        const a_grav = -g * cartPt.ty;
+        const a_drag = -(b_drag * cartV) / mass;
+        const acceleration = a_grav + a_drag;
+        const ax = basePx + cartPt.tx * acceleration * vectorScale * 15;
+        const ay = basePy - cartPt.ty * acceleration * vectorScale * 15;
+        drawArrow(basePx, basePy, ax, ay, '#ef4444', 'a');
+      }
+
+      if (showVd && b_drag > 0.0001) {
+        const dragForce = -b_drag * cartV;
+        const dx = basePx + cartPt.tx * dragForce * vectorScale * 10;
+        const dy = basePy - cartPt.ty * dragForce * vectorScale * 10;
+        drawArrow(basePx, basePy, dx, dy, '#94a3b8', 'Fd');
+      }
+    }
+
+    function drawArrow(x1, y1, x2, y2, color, label) {
+      const headLength = 8;
+      const angle = Math.atan2(y2 - y1, x2 - x1);
+
+      simCtx.strokeStyle = color;
+      simCtx.fillStyle = color;
+      simCtx.lineWidth = 2.5;
+
+      simCtx.beginPath();
+      simCtx.moveTo(x1, y1);
+      simCtx.lineTo(x2, y2);
+      simCtx.stroke();
+
+      simCtx.beginPath();
+      simCtx.moveTo(x2, y2);
+      simCtx.lineTo(x2 - headLength * Math.cos(angle - Math.PI / 6), y2 - headLength * Math.sin(angle - Math.PI / 6));
+      simCtx.lineTo(x2 - headLength * Math.cos(angle + Math.PI / 6), y2 - headLength * Math.sin(angle + Math.PI / 6));
+      simCtx.closePath();
+      simCtx.fill();
+
+      simCtx.font = 'bold 9px Inter';
+      simCtx.fillText(label, x2 + 5 * Math.cos(angle), y2 + 5 * Math.sin(angle));
+    }
+
+    // --- CUSTOM CHART RENDERER (Graph Canvas) ---
+    function drawGraph() {
+      const width = graphCanvas.width / window.devicePixelRatio;
+      const height = graphCanvas.height / window.devicePixelRatio;
+
+      graphCtx.clearRect(0, 0, width, height);
+
+      const margin = { top: 20, right: 20, bottom: 35, left: 50 };
+      const chartWidth = width - margin.left - margin.right;
+      const chartHeight = height - margin.top - margin.bottom;
+
+      graphCtx.fillStyle = 'rgba(15, 23, 42, 0.4)';
+      graphCtx.fillRect(margin.left, margin.top, chartWidth, chartHeight);
+
+      graphCtx.strokeStyle = 'var(--border)';
+      graphCtx.lineWidth = 1;
+      graphCtx.beginPath();
+      graphCtx.moveTo(margin.left, margin.top);
+      graphCtx.lineTo(margin.left, margin.top + chartHeight);
+      graphCtx.lineTo(margin.left + chartWidth, margin.top + chartHeight);
+      graphCtx.stroke();
+
+      if (graphData.length === 0) {
+        graphCtx.fillStyle = 'var(--text-muted)';
+        graphCtx.font = '12px Inter';
+        graphCtx.textAlign = 'center';
+        graphCtx.fillText('수집된 데이터가 없습니다. 시뮬레이션을 시작하세요.', width / 2, height / 2);
+        return;
+      }
+
+      let xMin = 0;
+      let xMax = 10;
+      if (graphXAxis === 't') {
+        xMax = Math.max(10, ...graphData.map(d => d.t));
+      } else {
+        xMax = physWidth;
+      }
+
+      const yMax = initialEnergy * 1.1 || 100;
+
+      function toChartCoords(xVal, yVal) {
+        const cx = margin.left + ((xVal - xMin) / (xMax - xMin)) * chartWidth;
+        const cy = margin.top + chartHeight - (yVal / yMax) * chartHeight;
+        return { x: cx, y: cy };
+      }
+
+      graphCtx.fillStyle = 'var(--text-muted)';
+      graphCtx.font = '9px monospace';
+      graphCtx.textAlign = 'right';
+
+      const yStep = yMax / 5;
+      for (let i = 0; i <= 5; i++) {
+        const yVal = i * yStep;
+        const pt = toChartCoords(0, yVal);
+        graphCtx.fillText(yVal.toFixed(0) + 'J', margin.left - 8, pt.y + 3);
+
+        graphCtx.strokeStyle = 'rgba(71, 85, 105, 0.1)';
+        graphCtx.beginPath();
+        graphCtx.moveTo(margin.left, pt.y);
+        graphCtx.lineTo(margin.left + chartWidth, pt.y);
+        graphCtx.stroke();
+      }
+
+      graphCtx.textAlign = 'center';
+      const xStep = xMax / 5;
+      for (let i = 0; i <= 5; i++) {
+        const xVal = i * xStep;
+        const pt = toChartCoords(xVal, 0);
+        const label = graphXAxis === 't' ? xVal.toFixed(1) + 's' : xVal.toFixed(0) + 'm';
+        graphCtx.fillText(label, pt.x, margin.top + chartHeight + 15);
+
+        graphCtx.strokeStyle = 'rgba(71, 85, 105, 0.1)';
+        graphCtx.beginPath();
+        graphCtx.moveTo(pt.x, margin.top);
+        graphCtx.lineTo(pt.x, margin.top + chartHeight);
+        graphCtx.stroke();
+      }
+
+      const curves = [
+        { key: 'ep', color: 'var(--primary)' },
+        { key: 'ek', color: 'var(--secondary)' },
+        { key: 'etotal', color: 'var(--accent)' },
+        { key: 'eloss', color: 'var(--loss)' }
+      ];
+
+      curves.forEach(curve => {
+        graphCtx.strokeStyle = curve.color;
+        graphCtx.lineWidth = curve.key === 'etotal' ? 2.5 : 1.5;
+        graphCtx.beginPath();
+
+        let started = false;
+        graphData.forEach(d => {
+          const xVal = graphXAxis === 't' ? d.t : d.x;
+          const yVal = d[curve.key];
+          const pt = toChartCoords(xVal, yVal);
+
+          if (!started) {
+            graphCtx.moveTo(pt.x, pt.y);
+            started = true;
+          } else {
+            graphCtx.lineTo(pt.x, pt.y);
+          }
+        });
+        graphCtx.stroke();
+      });
+    }
+
+    // --- SIMULATION MANAGEMENT ---
+    function initSimulation() {
+      generateTrack();
+      cartS = 0;
+      cartV = 0;
+      energyLoss = 0;
+      simTime = 0;
+      initialEnergy = mass * g * getTrackAt(0).y;
+      graphData = [];
+      lastCaptureTime = -1;
+      updateMetrics();
+      resizeCanvases();
+      drawSimulation();
+      drawGraph();
+    }
+
+    function updateMetrics() {
+      const pt = getTrackAt(cartS);
+      const Ep = mass * g * pt.y;
+      
+      // Strict energy allocation
+      const Etotal = initialEnergy - energyLoss;
+      const Ek = Math.max(0, Etotal - Ep);
+
+      valEp.innerHTML = Ep.toFixed(2) + '<span class="metric-unit">J</span>';
+      valEk.innerHTML = Ek.toFixed(2) + '<span class="metric-unit">J</span>';
+      valEloss.innerHTML = energyLoss.toFixed(2) + '<span class="metric-unit">J</span>';
+      valEtotal.innerHTML = Etotal.toFixed(2) + '<span class="metric-unit">J</span>';
+
+      const totalCombined = Ep + Ek + energyLoss;
+      if (totalCombined > 0) {
+        const pctEp = (Ep / totalCombined) * 100;
+        const pctEk = (Ek / totalCombined) * 100;
+        const pctEloss = (energyLoss / totalCombined) * 100;
+
+        gaugeEp.style.width = pctEp + '%';
+        gaugeEk.style.width = pctEk + '%';
+        gaugeEloss.style.width = pctEloss + '%';
+      }
+    }
+
+    function tick() {
+      if (isRunning) {
+        updatePhysics();
+        updateMetrics();
+
+        const pt = getTrackAt(cartS);
+        const Ep = mass * g * pt.y;
+        const Etotal = initialEnergy - energyLoss;
+        const Ek = Math.max(0, Etotal - Ep);
+
+        graphData.push({
+          t: simTime,
+          x: pt.x,
+          y: pt.y,
+          ep: Ep,
+          ek: Ek,
+          etotal: Etotal,
+          eloss: energyLoss
+        });
+
+        if (simTime - lastCaptureTime >= 1.0) {
+          captureDataPoint();
+          lastCaptureTime = Math.floor(simTime);
+        }
+
+        drawSimulation();
+        drawGraph();
+        requestAnimationFrame(tick);
+      }
+    }
+
+    let dataRecordCount = 0;
+    function captureDataPoint() {
+      const pt = getTrackAt(cartS);
+      const Ep = mass * g * pt.y;
+      const Etotal = initialEnergy - energyLoss;
+      const Ek = Math.max(0, Etotal - Ep);
+
+      dataRecordCount++;
+      const tbody = document.getElementById('data-table-body');
+      const row = document.createElement('tr');
+      row.innerHTML = `
+        <td>${dataRecordCount}</td>
+        <td>${simTime.toFixed(2)}</td>
+        <td>${pt.x.toFixed(2)}</td>
+        <td>${pt.y.toFixed(2)}</td>
+        <td>${cartV.toFixed(2)}</td>
+        <td>${Ep.toFixed(2)}</td>
+        <td>${Ek.toFixed(2)}</td>
+        <td>${energyLoss.toFixed(2)}</td>
+        <td style="font-weight:bold; color:var(--accent)">${Etotal.toFixed(2)}</td>
+      `;
+      tbody.appendChild(row);
+
+      const container = tbody.parentElement.parentElement;
+      container.scrollTop = container.scrollHeight;
+    }
+
+    // --- EVENT HANDLERS ---
+    const btnPlayPause = document.getElementById('btn-play-pause');
+    const playPauseText = document.getElementById('play-pause-text');
+    const playPauseIcon = document.getElementById('play-pause-icon');
+
+    btnPlayPause.addEventListener('click', () => {
+      isRunning = !isRunning;
+      if (isRunning) {
+        playPauseText.textContent = '일시정지';
+        playPauseIcon.innerHTML = `<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>`;
+        tick();
+      } else {
+        playPauseText.textContent = '시작';
+        playPauseIcon.innerHTML = `<path d="M8 5v14l11-7z"/>`;
+      }
+    });
+
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      isRunning = false;
+      playPauseText.textContent = '시작';
+      playPauseIcon.innerHTML = `<path d="M8 5v14l11-7z"/>`;
+      initSimulation();
+    });
+
+    document.getElementById('btn-capture').addEventListener('click', () => {
+      captureDataPoint();
+    });
+
+    document.getElementById('btn-clear-table').addEventListener('click', () => {
+      document.getElementById('data-table-body').innerHTML = '';
+      dataRecordCount = 0;
+    });
+
+    document.querySelectorAll('.track-opt').forEach(opt => {
+      opt.addEventListener('click', (e) => {
+        document.querySelectorAll('.track-opt').forEach(b => b.classList.remove('active'));
+        e.target.classList.add('active');
+        currentTrackType = e.target.getAttribute('data-track');
+        initSimulation();
+      });
+    });
+
+    document.querySelectorAll('.preset-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+        e.target.classList.add('active');
+
+        const gVal = e.target.getAttribute('data-g');
+        const customContainer = document.getElementById('custom-g-container');
+
+        if (gVal === 'custom') {
+          customContainer.style.display = 'block';
+          g = parseFloat(document.getElementById('slider-g').value);
+        } else {
+          customContainer.style.display = 'none';
+          g = parseFloat(gVal);
+        }
+        document.getElementById('val-g-bubble').textContent = g.toFixed(2) + ' m/s²';
+        initSimulation();
+      });
+    });
+
+    document.getElementById('slider-g').addEventListener('input', (e) => {
+      g = parseFloat(e.target.value);
+      document.getElementById('val-g-bubble').textContent = g.toFixed(2) + ' m/s²';
+      initSimulation();
+    });
+
+    document.getElementById('slider-h0').addEventListener('input', (e) => {
+      h0 = parseFloat(e.target.value);
+      document.getElementById('val-h0-bubble').textContent = h0.toFixed(2) + ' m';
+      initSimulation();
+    });
+
+    document.getElementById('slider-m').addEventListener('input', (e) => {
+      mass = parseFloat(e.target.value);
+      document.getElementById('val-m-bubble').textContent = mass.toFixed(2) + ' kg';
+      initSimulation();
+    });
+
+    document.getElementById('slider-b').addEventListener('input', (e) => {
+      b_drag = parseFloat(e.target.value);
+      document.getElementById('val-b-bubble').textContent = b_drag.toFixed(2);
+      initSimulation();
+    });
+
+    const toggleVg = document.getElementById('toggle-vg');
+    const toggleVa = document.getElementById('toggle-va');
+    const toggleVd = document.getElementById('toggle-vd');
+
+    toggleVg.addEventListener('click', () => {
+      showVg = !showVg;
+      toggleVg.classList.toggle('active', showVg);
+      drawSimulation();
+    });
+
+    toggleVa.addEventListener('click', () => {
+      showVa = !showVa;
+      toggleVa.classList.toggle('active', showVa);
+      drawSimulation();
+    });
+
+    toggleVd.addEventListener('click', () => {
+      showVd = !showVd;
+      toggleVd.classList.toggle('active', showVd);
+      drawSimulation();
+    });
+
+    const xtoggleT = document.getElementById('x-toggle-t');
+    const xtoggleX = document.getElementById('x-toggle-x');
+
+    xtoggleT.addEventListener('click', () => {
+      graphXAxis = 't';
+      xtoggleT.classList.add('active');
+      xtoggleX.classList.remove('active');
+      drawGraph();
+    });
+
+    xtoggleX.addEventListener('click', () => {
+      graphXAxis = 'x';
+      xtoggleX.classList.add('active');
+      xtoggleT.classList.remove('active');
+      drawGraph();
+    });
+
+    window.onload = () => {
+      initSimulation();
+    };
+  </script>
+</body>
+</html>
